@@ -15,11 +15,12 @@
         "height": 960,
         "minWidth": 360,
         "minHeight": 400,
-        "resizable": true
+        "resizable": true,
+        "useHttpsScheme": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self' https: http: wss: data: blob: 'unsafe-inline'; img-src 'self' https: http: data: blob:;"
     }
   },
   "bundle": {
