@@ -50,6 +50,11 @@ body {
   overflow: hidden;
 }
 
+body.zen-fullscreen #toolbar,
+body.zen-fullscreen #settings-panel {
+  display: none !important;
+}
+
 #toolbar {
   display: flex;
   align-items: center;
