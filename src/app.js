@@ -17,6 +17,15 @@ let badgeMap = new Map();
 let messageTimestamps = [];
 const MAX_MESSAGES = 250;
 
+const CHEERMOTE_PREFIXES = new Set([
+  'cheer', 'biblethump', 'cheerwhal', 'corgo', 'scoops', 'uni', 'showlove',
+  'party', 'seemsgood', 'pride', 'kappa', 'frankerz', 'heyguys', 'dansgame',
+  'elegiggle', 'trihard', 'kreygasm', '4head', 'swiftrage', 'notlikethis',
+  'failfish', 'vohiyo', 'pjsalt', 'mrdestructoid', 'bday', 'ripcheer',
+  'shamrock', 'bitboss', 'streamlabs', 'muxy', 'holidaycheer', 'goal',
+  'anon', 'charity', 'heart', 'pogchamp'
+]);
+
 function makeUrl(parts) {
   return ['https:', '', ...parts].join('/');
 }
@@ -56,7 +65,6 @@ async function getJson(url) {
   const res = await fetch(url);
   return await res.json();
 }
-
 async function setZenFullscreen(enable) {
   isZenFullscreen = enable;
   document.body.classList.toggle('zen-fullscreen', enable);
@@ -329,7 +337,6 @@ async function loadTwitchBadges(channelName) {
     getJson(channelBadgesUrl).then(parseBadgeSets)
   ]);
 }
-
 async function loadThirdPartyEmotes(channelName) {
   const sevenTvGlobal = makeUrl(['7tv.io', 'v3', 'emote-sets', 'global']);
   const bttvGlobal = makeUrl(['api.betterttv.net', '3', 'cached', 'emotes', 'global']);
@@ -396,7 +403,7 @@ async function loadThirdPartyEmotes(channelName) {
     console.warn('Could not load channel-specific emotes:', err);
   }
 }
-// Handle Subs, Resubs, Gift Subs, Sub Bombs & Incoming Raids (USERNOTICE)
+
 function parseAndRenderUserNotice(raw) {
   if (!settings.events) return;
   const tags = parseIrcTags(raw);
@@ -435,7 +442,7 @@ function parseAndRenderUserNotice(raw) {
   if (userText) {
     const body = document.createElement('div');
     body.className = 'event-subtext message-text';
-    body.appendChild(buildMessageFragment(userText, tags['emotes'], 0));
+    body.appendChild(buildMessageFragment(userText, tags['emotes'], 0, false));
     row.appendChild(body);
   }
 
@@ -445,7 +452,6 @@ function parseAndRenderUserNotice(raw) {
   }
   if (!isPaused) chatContainer.scrollTop = chatContainer.scrollHeight;
 }
-
 function parseAndRenderMessage(raw) {
   const tags = parseIrcTags(raw);
 
@@ -492,7 +498,6 @@ function parseAndRenderMessage(raw) {
   else if (isKeywordMatch) row.classList.add('keyword-msg');
   else if (isMod || isBroadcaster) row.classList.add('mod-msg');
 
-  // Reply Thread Preview
   const replyParentUser = unescapeIrcTag(tags['reply-parent-display-name']);
   const replyParentBody = unescapeIrcTag(tags['reply-parent-msg-body']);
   if (settings.replies && replyParentUser && replyParentBody) {
@@ -550,7 +555,7 @@ function parseAndRenderMessage(raw) {
     msgSpan.style.color = safeColor;
     msgSpan.style.fontStyle = 'italic';
   }
-  msgSpan.appendChild(buildMessageFragment(text, tags['emotes'], isAction ? 8 : 0));
+  msgSpan.appendChild(buildMessageFragment(text, tags['emotes'], isAction ? 8 : 0, bitsAmount > 0));
   row.appendChild(msgSpan);
 
   chatContainer.appendChild(row);
@@ -571,7 +576,46 @@ function makeBadge(label, cls) {
   return b;
 }
 
-function buildMessageFragment(text, twitchEmoteTag, offset = 0) {
+function getCheermoteTierInfo(amount) {
+  if (amount >= 10000) return { tier: '10000', color: '#f43021' };
+  if (amount >= 5000) return { tier: '5000', color: '#0099fe' };
+  if (amount >= 1000) return { tier: '1000', color: '#1db2a5' };
+  if (amount >= 100) return { tier: '100', color: '#9c3ee8' };
+  return { tier: '1', color: '#979797' };
+}
+
+function buildCheermoteNode(word, createEmoteImg) {
+  const match = word.match(/^([a-zA-Z]+)(\d+)$/);
+  if (!match) return null;
+  const prefix = match.at(1).toLowerCase();
+  const amount = parseInt(match.at(2), 10);
+  if (amount <= 0 || !CHEERMOTE_PREFIXES.has(prefix)) return null;
+
+  const { tier, color } = getCheermoteTierInfo(amount);
+  const cheerUrl = makeUrl(['d3aqoihi2n8ty8.cloudfront.net', 'actions', prefix, 'dark', 'animated', tier, '2.gif']);
+
+  const wrap = document.createElement('span');
+  wrap.style.display = 'inline-flex';
+  wrap.style.alignItems = 'center';
+  wrap.style.gap = '2px';
+
+  const img = createEmoteImg(cheerUrl, word);
+  img.onerror = () => {
+    img.onerror = null;
+    img.src = makeUrl(['d3aqoihi2n8ty8.cloudfront.net', 'actions', 'cheer', 'dark', 'animated', tier, '2.gif']);
+  };
+  wrap.appendChild(img);
+
+  const numSpan = document.createElement('span');
+  numSpan.textContent = amount;
+  numSpan.style.color = color;
+  numSpan.style.fontWeight = '800';
+  wrap.appendChild(numSpan);
+
+  return wrap;
+}
+
+function buildMessageFragment(text, twitchEmoteTag, offset = 0, hasBits = false) {
   const frag = document.createDocumentFragment();
   const nativeRanges = [];
 
@@ -614,6 +658,13 @@ function buildMessageFragment(text, twitchEmoteTag, offset = 0) {
   const appendTextWithThirdPartyEmotes = (chunk) => {
     const words = chunk.split(/(\s+)/);
     for (const word of words) {
+      if (hasBits) {
+        const cheerNode = buildCheermoteNode(word, createEmoteImg);
+        if (cheerNode) {
+          frag.appendChild(cheerNode);
+          continue;
+        }
+      }
       if (emoteMap.has(word)) {
         frag.appendChild(createEmoteImg(emoteMap.get(word), word));
       } else {
