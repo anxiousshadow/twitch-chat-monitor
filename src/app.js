@@ -8,12 +8,14 @@ const settingsToggleBtn = document.getElementById('settings-toggle');
 const fullscreenToggleBtn = document.getElementById('fullscreen-toggle');
 const settingsPanel = document.getElementById('settings-panel');
 const pauseBanner = document.getElementById('pause-banner');
+const vcBackdrop = document.getElementById('viewer-card-backdrop');
 
 let ws = null;
 let isPaused = false;
 let isZenFullscreen = false;
 let emoteMap = new Map();
 let badgeMap = new Map();
+let userHistoryMap = new Map();
 let messageTimestamps = [];
 const MAX_MESSAGES = 250;
 
@@ -97,13 +99,21 @@ async function setZenFullscreen(enable) {
 }
 
 fullscreenToggleBtn.onclick = () => setZenFullscreen(!isZenFullscreen);
+document.getElementById('vc-close').onclick = () => vcBackdrop.classList.add('hidden');
+vcBackdrop.onclick = (e) => {
+  if (e.target === vcBackdrop) vcBackdrop.classList.add('hidden');
+};
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'F11') {
     e.preventDefault();
     setZenFullscreen(!isZenFullscreen);
-  } else if (e.key === 'Escape' && isZenFullscreen) {
-    setZenFullscreen(false);
+  } else if (e.key === 'Escape') {
+    if (!vcBackdrop.classList.contains('hidden')) {
+      vcBackdrop.classList.add('hidden');
+    } else if (isZenFullscreen) {
+      setZenFullscreen(false);
+    }
   }
 });
 
@@ -250,6 +260,7 @@ async function connectToChannel(channel) {
   chatContainer.innerHTML = '';
   emoteMap.clear();
   badgeMap.clear();
+  userHistoryMap.clear();
   setStatus('connecting');
   addSystemMessage('Connecting to #' + channel + ' and loading badges + 7TV / BTTV / FFZ emotes...');
 
@@ -416,6 +427,90 @@ async function loadThirdPartyEmotes(channelName) {
   }
 }
 
+async function openViewerCard(loginName) {
+  const history = userHistoryMap.get(loginName) || {
+    displayName: loginName,
+    color: '#9147ff',
+    badgesTag: '',
+    messages: []
+  };
+
+  const nameEl = document.getElementById('vc-name');
+  const createdEl = document.getElementById('vc-created');
+  const followEl = document.getElementById('vc-follow');
+  const avatarEl = document.getElementById('vc-avatar');
+  const bannerEl = document.getElementById('vc-banner');
+  const badgesEl = document.getElementById('vc-badges');
+  const msgsEl = document.getElementById('vc-messages');
+  const countEl = document.getElementById('vc-msg-count');
+
+  nameEl.textContent = history.displayName;
+  nameEl.style.color = history.color;
+  createdEl.textContent = 'Loading account details...';
+  followEl.textContent = '';
+  avatarEl.src = '';
+  bannerEl.style.backgroundImage = '';
+  badgesEl.innerHTML = '';
+
+  if (history.badgesTag) {
+    history.badgesTag.split(',').forEach(entry => {
+      const info = badgeMap.get(entry);
+      if (info) {
+        const img = document.createElement('img');
+        img.referrerPolicy = 'no-referrer';
+        img.src = info.url;
+        img.title = info.title;
+        badgesEl.appendChild(img);
+      }
+    });
+  }
+
+  countEl.textContent = 'Session Messages (' + history.messages.length + ')';
+  msgsEl.innerHTML = '';
+  history.messages.slice(-25).forEach(m => {
+    const div = document.createElement('div');
+    div.className = 'vc-msg-row';
+    const tSpan = document.createElement('span');
+    tSpan.className = 'vc-msg-time';
+    tSpan.textContent = m.time;
+    div.appendChild(tSpan);
+    div.appendChild(document.createTextNode(m.text));
+    msgsEl.appendChild(div);
+  });
+
+  document.getElementById('vc-open-channel').onclick = () => {
+    openInBrowser(makeUrl(['www.twitch.tv', loginName]));
+  };
+  document.getElementById('vc-open-popout').onclick = () => {
+    openInBrowser(makeUrl(['www.twitch.tv', 'popout', settings.channel, 'viewercard', loginName]));
+  };
+
+  vcBackdrop.classList.remove('hidden');
+
+  try {
+    const userUrl = makeUrl(['api.ivr.fi', 'v2', 'twitch', 'user']) + '?login=' + encodeURIComponent(loginName);
+    const userData = await getJson(userUrl);
+    const u = Array.isArray(userData) ? userData.at(0) : userData;
+    if (u) {
+      if (u.logo) avatarEl.src = u.logo;
+      if (u.banner) bannerEl.style.backgroundImage = 'url("' + u.banner + '")';
+      if (u.createdAt) {
+        const d = new Date(u.createdAt).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
+        createdEl.textContent = 'Account Created ' + d;
+      }
+    }
+    const subUrl = makeUrl(['api.ivr.fi', 'v2', 'twitch', 'subage', encodeURIComponent(loginName), encodeURIComponent(settings.channel)]);
+    const subData = await getJson(subUrl);
+    if (subData && subData.followedAt) {
+      const fd = new Date(subData.followedAt).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+      followEl.textContent = 'Following #' + settings.channel + ' since ' + fd;
+    } else {
+      followEl.textContent = 'Not following #' + settings.channel;
+    }
+  } catch (err) {
+    createdEl.textContent = 'Could not fetch profile metadata';
+  }
+}
 function parseAndRenderUserNotice(raw) {
   if (!settings.events) return;
   const tags = parseIrcTags(raw);
@@ -464,6 +559,7 @@ function parseAndRenderUserNotice(raw) {
   }
   if (!isPaused) chatContainer.scrollTop = chatContainer.scrollHeight;
 }
+
 function parseAndRenderMessage(raw) {
   const tags = parseIrcTags(raw);
 
@@ -490,6 +586,20 @@ function parseAndRenderMessage(raw) {
   const badgesTag = tags['badges'] || '';
   const bitsAmount = parseInt(tags['bits'] || '0', 10);
   const lowerText = text.toLowerCase();
+  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  const existingUser = userHistoryMap.get(loginName) || {
+    displayName: displayName,
+    color: safeColor,
+    badgesTag: badgesTag,
+    messages: []
+  };
+  existingUser.displayName = displayName;
+  existingUser.color = safeColor;
+  if (badgesTag) existingUser.badgesTag = badgesTag;
+  existingUser.messages.push({ time: time, text: text });
+  if (existingUser.messages.length > 50) existingUser.messages.shift();
+  userHistoryMap.set(loginName, existingUser);
 
   const isFirstMsg = tags['first-msg'] === '1';
   const isMod = badgesTag.includes('moderator/');
@@ -525,7 +635,6 @@ function parseAndRenderMessage(raw) {
     row.appendChild(replyDiv);
   }
 
-  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const timeSpan = document.createElement('span');
   timeSpan.className = 'timestamp';
   timeSpan.textContent = time;
@@ -557,16 +666,12 @@ function parseAndRenderMessage(raw) {
     row.appendChild(makeBadge(bitsAmount + ' BITS', 'bits-pill'));
   }
 
-  // Clickable Username -> Opens Twitch Popout Viewer Card in Default Browser
   const userSpan = document.createElement('span');
   userSpan.className = 'username';
   userSpan.style.color = safeColor;
-  userSpan.title = 'Open Viewer Card for ' + displayName;
+  userSpan.title = 'View ' + displayName + ' card';
   userSpan.textContent = isAction ? displayName + ' ' : displayName + ':';
-  userSpan.onclick = () => {
-    const cardUrl = makeUrl(['www.twitch.tv', 'popout', settings.channel, 'viewercard', loginName]);
-    openInBrowser(cardUrl);
-  };
+  userSpan.onclick = () => openViewerCard(loginName);
   row.appendChild(userSpan);
 
   const msgSpan = document.createElement('span');
@@ -588,7 +693,6 @@ function parseAndRenderMessage(raw) {
     chatContainer.scrollTop = chatContainer.scrollHeight;
   }
 }
-
 function makeBadge(label, cls) {
   const b = document.createElement('span');
   b.className = 'badge ' + cls;
