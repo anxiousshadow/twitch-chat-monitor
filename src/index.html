@@ -115,6 +115,35 @@
 
   <main id="chat-container" aria-live="polite"></main>
 
+  <!-- In-App Twitch Viewer Card Modal -->
+  <div id="viewer-card-backdrop" class="hidden">
+    <div id="viewer-card" role="dialog" aria-modal="true">
+      <div id="vc-banner" class="vc-banner">
+        <button id="vc-close" class="vc-close-btn" title="Close">✕</button>
+      </div>
+      <div class="vc-header">
+        <img id="vc-avatar" class="vc-avatar" alt="" />
+        
+          <div id="vc-name" class="vc-name">Loading...</div>
+          <div id="vc-created" class="vc-meta">Fetching account info...</div>
+          <div id="vc-follow" class="vc-meta"></div>
+        </div>
+      </div>
+      <div id="vc-badges-section" class="vc-section">
+        <div class="vc-label">Badges</div>
+        <div id="vc-badges" class="vc-badges"></div>
+      </div>
+      <div class="vc-links">
+        <button id="vc-open-channel" class="vc-btn primary">Open Channel ↗</button>
+        <button id="vc-open-popout" class="vc-btn">Twitch Popout Card ↗</button>
+      </div>
+      <div class="vc-section">
+        <div class="vc-label" id="vc-msg-count">Session Messages (0)</div>
+        <div id="vc-messages" class="vc-messages"></div>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>
