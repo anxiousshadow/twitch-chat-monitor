@@ -1,0 +1,29 @@
+{
+  "$schema": "https://tauri.app",
+  "productName": "Twitch Chat Monitor",
+  "version": "1.0.0",
+  "identifier": "com.personal.twitchchatmonitor",
+  "build": {
+    "frontendDist": "../src"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Twitch Chat Monitor",
+        "width": 520,
+        "height": 960,
+        "minWidth": 360,
+        "minHeight": 400,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"]
+  }
+}
