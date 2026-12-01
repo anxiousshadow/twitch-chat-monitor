@@ -34,15 +34,17 @@ const defaultSettings = {
   keywords: '',
   timestamps: true,
   alternating: true,
+  replies: true,
+  events: true,
   compact: false,
   hoverPause: false,
-  badgeVersion: 5
+  badgeVersion: 6
 };
 
 const savedRaw = JSON.parse(localStorage.getItem('chatMonitorSettings') || '{}');
-if (savedRaw.badgeVersion !== 5) {
+if (savedRaw.badgeVersion !== 6) {
   savedRaw.badges = 'icons';
-  savedRaw.badgeVersion = 5;
+  savedRaw.badgeVersion = 6;
 }
 let settings = { ...defaultSettings, ...savedRaw };
 
@@ -120,6 +122,8 @@ function initSettingsUI() {
   document.getElementById('opt-keywords').value = settings.keywords;
   document.getElementById('opt-timestamps').checked = settings.timestamps;
   document.getElementById('opt-alternating').checked = settings.alternating;
+  document.getElementById('opt-replies').checked = settings.replies;
+  document.getElementById('opt-events').checked = settings.events;
   document.getElementById('opt-compact').checked = settings.compact;
   document.getElementById('opt-hover-pause').checked = settings.hoverPause;
 
@@ -164,6 +168,14 @@ function initSettingsUI() {
   };
   document.getElementById('opt-alternating').onchange = (e) => {
     settings.alternating = e.target.checked;
+    saveAndApplySettings();
+  };
+  document.getElementById('opt-replies').onchange = (e) => {
+    settings.replies = e.target.checked;
+    saveAndApplySettings();
+  };
+  document.getElementById('opt-events').onchange = (e) => {
+    settings.events = e.target.checked;
     saveAndApplySettings();
   };
   document.getElementById('opt-compact').onchange = (e) => {
@@ -252,6 +264,8 @@ async function connectToChannel(channel) {
       }
       if (line.includes('PRIVMSG')) {
         parseAndRenderMessage(line);
+      } else if (line.includes('USERNOTICE')) {
+        parseAndRenderUserNotice(line);
       }
     }
   };
@@ -268,6 +282,28 @@ async function connectToChannel(channel) {
 function setStatus(state) {
   statusDot.className = 'dot ' + state;
   statusDot.title = state.toUpperCase();
+}
+
+function parseIrcTags(raw) {
+  const tagPart = raw.startsWith('@') ? raw.slice(1, raw.indexOf(' ')) : '';
+  const tags = {};
+  tagPart.split(';').forEach(pair => {
+    const eqIdx = pair.indexOf('=');
+    if (eqIdx > -1) {
+      tags[pair.slice(0, eqIdx)] = pair.slice(eqIdx + 1);
+    }
+  });
+  return tags;
+}
+
+function unescapeIrcTag(val) {
+  if (!val) return '';
+  return val
+    .replace(/\\s/g, ' ')
+    .replace(/\\:/g, ';')
+    .replace(/\\\\/g, '\\')
+    .replace(/\\r/g, '')
+    .replace(/\\n/g, ' ');
 }
 
 async function loadTwitchBadges(channelName) {
@@ -360,15 +396,58 @@ async function loadThirdPartyEmotes(channelName) {
     console.warn('Could not load channel-specific emotes:', err);
   }
 }
+// Handle Subs, Resubs, Gift Subs, Sub Bombs & Incoming Raids (USERNOTICE)
+function parseAndRenderUserNotice(raw) {
+  if (!settings.events) return;
+  const tags = parseIrcTags(raw);
+  const msgId = tags['msg-id'] || '';
+  const systemMsg = unescapeIrcTag(tags['system-msg']);
+  if (!systemMsg) return;
+
+  const noticeIdx = raw.indexOf('USERNOTICE ');
+  const colonIdx = noticeIdx > -1 ? raw.indexOf(' :', noticeIdx) : -1;
+  const userText = colonIdx > -1 ? raw.slice(colonIdx + 2).trim() : '';
+
+  const row = document.createElement('div');
+  row.className = 'chat-line';
+
+  if (msgId === 'raid') {
+    row.classList.add('event-raid');
+  } else if (msgId === 'subgift' || msgId === 'submysterygift' || msgId === 'giftpaidupgrade') {
+    row.classList.add('event-gift');
+  } else {
+    row.classList.add('event-sub');
+  }
+
+  const header = document.createElement('div');
+  header.className = 'event-header';
+
+  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const timeSpan = document.createElement('span');
+  timeSpan.className = 'timestamp';
+  timeSpan.textContent = time;
+  header.appendChild(timeSpan);
+
+  const icon = msgId === 'raid' ? '🚀 ' : (msgId.includes('gift') ? '🎁 ' : '⭐ ');
+  header.appendChild(document.createTextNode(icon + systemMsg));
+  row.appendChild(header);
+
+  if (userText) {
+    const body = document.createElement('div');
+    body.className = 'event-subtext message-text';
+    body.appendChild(buildMessageFragment(userText, tags['emotes'], 0));
+    row.appendChild(body);
+  }
+
+  chatContainer.appendChild(row);
+  while (chatContainer.children.length > MAX_MESSAGES) {
+    chatContainer.removeChild(chatContainer.firstChild);
+  }
+  if (!isPaused) chatContainer.scrollTop = chatContainer.scrollHeight;
+}
+
 function parseAndRenderMessage(raw) {
-  const tagPart = raw.startsWith('@') ? raw.slice(1, raw.indexOf(' ')) : '';
-  const tags = {};
-  tagPart.split(';').forEach(pair => {
-    const eqIdx = pair.indexOf('=');
-    if (eqIdx > -1) {
-      tags[pair.slice(0, eqIdx)] = pair.slice(eqIdx + 1);
-    }
-  });
+  const tags = parseIrcTags(raw);
 
   const privIdx = raw.indexOf('PRIVMSG ');
   if (privIdx === -1) return;
@@ -389,6 +468,7 @@ function parseAndRenderMessage(raw) {
   const displayName = tags['display-name'] || 'Chatter';
   const safeColor = ensureReadableColor(tags['color'] || '#9147ff');
   const badgesTag = tags['badges'] || '';
+  const bitsAmount = parseInt(tags['bits'] || '0', 10);
   const lowerText = text.toLowerCase();
 
   const isFirstMsg = tags['first-msg'] === '1';
@@ -406,10 +486,25 @@ function parseAndRenderMessage(raw) {
 
   const row = document.createElement('div');
   row.className = 'chat-line';
-  if (isFirstMsg) row.classList.add('first-msg');
+  if (bitsAmount > 0 && settings.events) row.classList.add('bits-msg');
+  else if (isFirstMsg) row.classList.add('first-msg');
   else if (isMention) row.classList.add('mention-msg');
   else if (isKeywordMatch) row.classList.add('keyword-msg');
   else if (isMod || isBroadcaster) row.classList.add('mod-msg');
+
+  // Reply Thread Preview
+  const replyParentUser = unescapeIrcTag(tags['reply-parent-display-name']);
+  const replyParentBody = unescapeIrcTag(tags['reply-parent-msg-body']);
+  if (settings.replies && replyParentUser && replyParentBody) {
+    const replyDiv = document.createElement('div');
+    replyDiv.className = 'reply-context';
+    const strong = document.createElement('strong');
+    strong.textContent = '@' + replyParentUser;
+    replyDiv.appendChild(document.createTextNode('↳ Replying to '));
+    replyDiv.appendChild(strong);
+    replyDiv.appendChild(document.createTextNode(': ' + replyParentBody));
+    row.appendChild(replyDiv);
+  }
 
   const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const timeSpan = document.createElement('span');
@@ -437,6 +532,10 @@ function parseAndRenderMessage(raw) {
     if (isVip) row.appendChild(makeBadge('VIP', 'vip'));
     if (isSub) row.appendChild(makeBadge('SUB', 'sub'));
     if (isFirstMsg) row.appendChild(makeBadge('1ST', 'first'));
+  }
+
+  if (bitsAmount > 0 && settings.events) {
+    row.appendChild(makeBadge(bitsAmount + ' BITS', 'bits-pill'));
   }
 
   const userSpan = document.createElement('span');
