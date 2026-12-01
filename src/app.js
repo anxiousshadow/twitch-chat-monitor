@@ -427,11 +427,23 @@ async function loadThirdPartyEmotes(channelName) {
   }
 }
 
+function parseSubMonthsFromBadgeInfo(badgeInfoTag) {
+  if (!badgeInfoTag) return 0;
+  const parts = badgeInfoTag.split(',');
+  for (const p of parts) {
+    if (p.startsWith('subscriber/')) {
+      return parseInt(p.slice(11), 10) || 0;
+    }
+  }
+  return 0;
+}
+
 async function openViewerCard(loginName) {
   const history = userHistoryMap.get(loginName) || {
     displayName: loginName,
     color: '#9147ff',
     badgesTag: '',
+    subMonths: 0,
     messages: []
   };
 
@@ -447,7 +459,11 @@ async function openViewerCard(loginName) {
   nameEl.textContent = history.displayName;
   nameEl.style.color = history.color;
   createdEl.textContent = 'Loading account details...';
-  followEl.textContent = '';
+  followEl.style.color = '#bf94ff';
+  followEl.style.fontWeight = '700';
+  followEl.textContent = history.subMonths > 0
+    ? '⭐ Subscribed for ' + history.subMonths + (history.subMonths === 1 ? ' Month' : ' Months')
+    : '';
   avatarEl.src = '';
   bannerEl.style.backgroundImage = '';
   badgesEl.innerHTML = '';
@@ -474,7 +490,24 @@ async function openViewerCard(loginName) {
     tSpan.className = 'vc-msg-time';
     tSpan.textContent = m.time;
     div.appendChild(tSpan);
-    div.appendChild(document.createTextNode(m.text));
+
+    // Make links clickable inside Session Messages too
+    const words = m.text.split(/(\s+)/);
+    for (const w of words) {
+      if (w.startsWith('http://') || w.startsWith('https://')) {
+        const a = document.createElement('a');
+        a.href = w;
+        a.textContent = w;
+        a.className = 'chat-link';
+        a.onclick = (e) => {
+          e.preventDefault();
+          openInBrowser(w);
+        };
+        div.appendChild(a);
+      } else {
+        div.appendChild(document.createTextNode(w));
+      }
+    }
     msgsEl.appendChild(div);
   });
 
@@ -501,11 +534,21 @@ async function openViewerCard(loginName) {
     }
     const subUrl = makeUrl(['api.ivr.fi', 'v2', 'twitch', 'subage', encodeURIComponent(loginName), encodeURIComponent(settings.channel)]);
     const subData = await getJson(subUrl);
-    if (subData && subData.followedAt) {
-      const fd = new Date(subData.followedAt).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
-      followEl.textContent = 'Following #' + settings.channel + ' since ' + fd;
-    } else {
-      followEl.textContent = 'Not following #' + settings.channel;
+    if (subData) {
+      const cumMonths = subData.cumulative && subData.cumulative.months;
+      const tier = subData.meta && subData.meta.tier;
+      const subType = subData.meta && subData.meta.type;
+      const months = cumMonths || history.subMonths;
+      if (months && months > 0) {
+        const tierLabel = tier ? 'Tier ' + tier + ' • ' : '';
+        const giftLabel = subType === 'gift' ? ' (Gifted)' : (subType === 'prime' ? ' (Prime)' : '');
+        followEl.textContent = '⭐ ' + tierLabel + 'Subbed for ' + months + (months === 1 ? ' Month' : ' Months') + giftLabel;
+      } else if (subData.followedAt) {
+        const fd = new Date(subData.followedAt).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+        followEl.style.color = '#adadb8';
+        followEl.style.fontWeight = '500';
+        followEl.textContent = 'Following #' + settings.channel + ' since ' + fd;
+      }
     }
   } catch (err) {
     createdEl.textContent = 'Could not fetch profile metadata';
@@ -584,6 +627,7 @@ function parseAndRenderMessage(raw) {
   const loginName = (loginMatch && loginMatch.at(1)) || displayName.toLowerCase();
   const safeColor = ensureReadableColor(tags['color'] || '#9147ff');
   const badgesTag = tags['badges'] || '';
+  const subMonths = parseSubMonthsFromBadgeInfo(tags['badge-info']);
   const bitsAmount = parseInt(tags['bits'] || '0', 10);
   const lowerText = text.toLowerCase();
   const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -592,11 +636,13 @@ function parseAndRenderMessage(raw) {
     displayName: displayName,
     color: safeColor,
     badgesTag: badgesTag,
+    subMonths: subMonths,
     messages: []
   };
   existingUser.displayName = displayName;
   existingUser.color = safeColor;
   if (badgesTag) existingUser.badgesTag = badgesTag;
+  if (subMonths > 0) existingUser.subMonths = subMonths;
   existingUser.messages.push({ time: time, text: text });
   if (existingUser.messages.length > 50) existingUser.messages.shift();
   userHistoryMap.set(loginName, existingUser);
