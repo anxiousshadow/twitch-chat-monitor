@@ -30,6 +30,18 @@ function makeUrl(parts) {
   return ['https:', '', ...parts].join('/');
 }
 
+async function openInBrowser(url) {
+  try {
+    if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) {
+      await window.__TAURI__.core.invoke('open_url', { url: url });
+    } else {
+      window.open(url, '_blank', 'noopener');
+    }
+  } catch (err) {
+    console.error('Failed to open URL:', err);
+  }
+}
+
 const defaultSettings = {
   channel: '',
   fontSize: 20,
@@ -472,6 +484,8 @@ function parseAndRenderMessage(raw) {
   messageTimestamps.push(Date.now());
 
   const displayName = tags['display-name'] || 'Chatter';
+  const loginMatch = raw.match(/:([a-zA-Z0-9_]+)!/);
+  const loginName = (loginMatch && loginMatch.at(1)) || displayName.toLowerCase();
   const safeColor = ensureReadableColor(tags['color'] || '#9147ff');
   const badgesTag = tags['badges'] || '';
   const bitsAmount = parseInt(tags['bits'] || '0', 10);
@@ -543,10 +557,16 @@ function parseAndRenderMessage(raw) {
     row.appendChild(makeBadge(bitsAmount + ' BITS', 'bits-pill'));
   }
 
+  // Clickable Username -> Opens Twitch Popout Viewer Card in Default Browser
   const userSpan = document.createElement('span');
   userSpan.className = 'username';
   userSpan.style.color = safeColor;
+  userSpan.title = 'Open Viewer Card for ' + displayName;
   userSpan.textContent = isAction ? displayName + ' ' : displayName + ':';
+  userSpan.onclick = () => {
+    const cardUrl = makeUrl(['www.twitch.tv', 'popout', settings.channel, 'viewercard', loginName]);
+    openInBrowser(cardUrl);
+  };
   row.appendChild(userSpan);
 
   const msgSpan = document.createElement('span');
@@ -667,6 +687,17 @@ function buildMessageFragment(text, twitchEmoteTag, offset = 0, hasBits = false)
       }
       if (emoteMap.has(word)) {
         frag.appendChild(createEmoteImg(emoteMap.get(word), word));
+      } else if (word.startsWith('http://') || word.startsWith('https://')) {
+        const link = document.createElement('a');
+        link.href = word;
+        link.textContent = word;
+        link.className = 'chat-link';
+        link.title = 'Open link in default browser';
+        link.onclick = (e) => {
+          e.preventDefault();
+          openInBrowser(word);
+        };
+        frag.appendChild(link);
       } else {
         frag.appendChild(document.createTextNode(word));
       }
