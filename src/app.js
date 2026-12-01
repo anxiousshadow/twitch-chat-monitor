@@ -34,7 +34,6 @@ const defaultSettings = {
 
 let settings = { ...defaultSettings, ...JSON.parse(localStorage.getItem('chatMonitorSettings') || '{}') };
 
-// Native Tauri Fullscreen Toggle (Button + F11)
 async function toggleFullscreen() {
   try {
     if (window.__TAURI__?.window) {
@@ -262,7 +261,7 @@ async function loadThirdPartyEmotes(channelName) {
   try {
     const userRes = await fetch(`https://ivr.fi{encodeURIComponent(channelName)}`);
     const userData = await userRes.json();
-    const twitchId = Array.isArray(userData) ? userData?.id : userData?.id;
+    const twitchId = Array.isArray(userData) ? userData[0]?.id : userData?.id;
     if (!twitchId) return;
 
     await Promise.allSettled([
@@ -299,7 +298,7 @@ function parseAndRenderMessage(raw) {
 
   const msgMatch = raw.match(/PRIVMSG #\S+ :(.*)$/);
   if (!msgMatch) return;
-  const text = msgMatch;
+  const text = msgMatch[1];
 
   if (settings.hideCommands && text.trim().startsWith('!')) return;
 
@@ -390,16 +389,26 @@ function buildMessageFragment(text, twitchEmoteTag) {
   const chars = Array.from(text);
   let cursor = 0;
 
+  const createEmoteImg = (src, code) => {
+    const img = document.createElement('img');
+    img.referrerPolicy = 'no-referrer';
+    img.src = src;
+    img.alt = code;
+    img.title = code;
+    img.className = 'emote';
+    img.onerror = () => {
+      if (src.includes('/default/dark/')) {
+        img.src = src.replace('/default/dark/', '/static/dark/');
+      }
+    };
+    return img;
+  };
+
   const appendTextWithThirdPartyEmotes = (chunk) => {
     const words = chunk.split(/(\s+)/);
     for (const word of words) {
       if (emoteMap.has(word)) {
-        const img = document.createElement('img');
-        img.src = emoteMap.get(word);
-        img.alt = word;
-        img.title = word;
-        img.className = 'emote';
-        frag.appendChild(img);
+        frag.appendChild(createEmoteImg(emoteMap.get(word), word));
       } else {
         frag.appendChild(document.createTextNode(word));
       }
@@ -411,12 +420,9 @@ function buildMessageFragment(text, twitchEmoteTag) {
       appendTextWithThirdPartyEmotes(chars.slice(cursor, start).join(''));
     }
     const emoteCode = chars.slice(start, end + 1).join('');
-    const img = document.createElement('img');
-    img.src = `https://jtvnw.net{id}/default/dark/2.0`;
-    img.alt = emoteCode;
-    img.title = emoteCode;
-    img.className = 'emote';
-    frag.appendChild(img);
+    frag.appendChild(
+      createEmoteImg(`https://jtvnw.net{id}/default/dark/2.0`, emoteCode)
+    );
     cursor = end + 1;
   }
 
