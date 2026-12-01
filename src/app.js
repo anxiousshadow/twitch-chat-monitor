@@ -1,0 +1,408 @@
+const chatContainer = document.getElementById('chat-container');
+const channelForm = document.getElementById('channel-form');
+const channelInput = document.getElementById('channel-input');
+const statusDot = document.getElementById('status-dot');
+const msgRateEl = document.getElementById('msg-rate');
+const toggleCmdsBtn = document.getElementById('toggle-cmds');
+const settingsToggleBtn = document.getElementById('settings-toggle');
+const settingsPanel = document.getElementById('settings-panel');
+const pauseBanner = document.getElementById('pause-banner');
+
+let ws = null;
+let isPaused = false;
+let emoteMap = new Map();
+let messageTimestamps = [];
+const MAX_MESSAGES = 250;
+
+const defaultSettings = {
+  channel: '',
+  fontSize: 20,
+  hideCommands: true,
+  theme: 'theme-oled',
+  fontFamily: 'font-sans',
+  fontWeight: '500',
+  emoteScale: '1.5',
+  badges: 'pill',
+  spacing: '10px',
+  keywords: '',
+  timestamps: true,
+  alternating: true,
+  compact: false
+};
+
+let settings = { ...defaultSettings, ...JSON.parse(localStorage.getItem('chatMonitorSettings') || '{}') };
+
+function saveAndApplySettings() {
+  localStorage.setItem('chatMonitorSettings', JSON.stringify(settings));
+  const root = document.documentElement;
+
+  root.style.setProperty('--chat-font-size', `${settings.fontSize}px`);
+  root.style.setProperty('--chat-font-weight', settings.fontWeight);
+  root.style.setProperty('--emote-scale', settings.emoteScale);
+  root.style.setProperty('--row-padding', settings.spacing);
+
+  document.getElementById('font-label').textContent = `${settings.fontSize}px`;
+  toggleCmdsBtn.textContent = settings.hideCommands ? '!Cmds: Off' : '!Cmds: On';
+  toggleCmdsBtn.classList.toggle('active', settings.hideCommands);
+
+  document.body.className = [
+    settings.theme,
+    settings.fontFamily,
+    `badges-${settings.badges}`,
+    settings.timestamps ? '' : 'hide-timestamps',
+    settings.alternating ? 'alt-rows' : '',
+    settings.compact ? 'compact-header' : ''
+  ].filter(Boolean).join(' ');
+}
+
+function initSettingsUI() {
+  channelInput.value = settings.channel;
+  document.getElementById('opt-theme').value = settings.theme;
+  document.getElementById('opt-font').value = settings.fontFamily;
+  document.getElementById('opt-weight').value = settings.fontWeight;
+  document.getElementById('opt-emote-scale').value = settings.emoteScale;
+  document.getElementById('opt-badges').value = settings.badges;
+  document.getElementById('opt-spacing').value = settings.spacing;
+  document.getElementById('opt-keywords').value = settings.keywords;
+  document.getElementById('opt-timestamps').checked = settings.timestamps;
+  document.getElementById('opt-alternating').checked = settings.alternating;
+  document.getElementById('opt-compact').checked = settings.compact;
+
+  settingsToggleBtn.onclick = () => {
+    settingsPanel.classList.toggle('hidden');
+    settingsToggleBtn.classList.toggle('active');
+  };
+
+  document.getElementById('font-up').onclick = () => {
+    settings.fontSize = Math.min(42, settings.fontSize + 2);
+    saveAndApplySettings();
+  };
+  document.getElementById('font-down').onclick = () => {
+    settings.fontSize = Math.max(14, settings.fontSize - 2);
+    saveAndApplySettings();
+  };
+  toggleCmdsBtn.onclick = () => {
+    settings.hideCommands = !settings.hideCommands;
+    saveAndApplySettings();
+  };
+
+  const bindSelect = (id, key) => {
+    document.getElementById(id).onchange = (e) => {
+      settings[key] = e.target.value;
+      saveAndApplySettings();
+    };
+  };
+  bindSelect('opt-theme', 'theme');
+  bindSelect('opt-font', 'fontFamily');
+  bindSelect('opt-weight', 'fontWeight');
+  bindSelect('opt-emote-scale', 'emoteScale');
+  bindSelect('opt-badges', 'badges');
+  bindSelect('opt-spacing', 'spacing');
+
+  document.getElementById('opt-keywords').oninput = (e) => {
+    settings.keywords = e.target.value;
+    saveAndApplySettings();
+  };
+  document.getElementById('opt-timestamps').onchange = (e) => {
+    settings.timestamps = e.target.checked;
+    saveAndApplySettings();
+  };
+  document.getElementById('opt-alternating').onchange = (e) => {
+    settings.alternating = e.target.checked;
+    saveAndApplySettings();
+  };
+  document.getElementById('opt-compact').onchange = (e) => {
+    settings.compact = e.target.checked;
+    saveAndApplySettings();
+  };
+
+  saveAndApplySettings();
+}
+
+chatContainer.addEventListener('mouseenter', () => setPaused(true));
+chatContainer.addEventListener('mouseleave', () => setPaused(false));
+pauseBanner.onclick = () => setPaused(false);
+
+function setPaused(paused) {
+  isPaused = paused;
+  pauseBanner.classList.toggle('hidden', !paused);
+  if (!paused) chatContainer.scrollTop = chatContainer.scrollHeight;
+}
+
+setInterval(() => {
+  const now = Date.now();
+  messageTimestamps = messageTimestamps.filter(t => now - t < 60000);
+  msgRateEl.textContent = `${messageTimestamps.length} msg/m`;
+}, 2000);
+
+channelForm.onsubmit = (e) => {
+  e.preventDefault();
+  const target = channelInput.value.trim().toLowerCase().replace(/^#/, '');
+  if (target) connectToChannel(target);
+};
+async function connectToChannel(channel) {
+  settings.channel = channel;
+  saveAndApplySettings();
+  chatContainer.innerHTML = '';
+  emoteMap.clear();
+  setStatus('connecting');
+  addSystemMessage(`Connecting to #${channel} and loading 7TV / BTTV / FFZ emotes...`);
+
+  await loadThirdPartyEmotes(channel);
+
+  if (ws) {
+    ws.onclose = null;
+    ws.close();
+  }
+
+  ws = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
+
+  ws.onopen = () => {
+    ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
+    ws.send('PASS SCHMOOPIIE');
+    ws.send(`NICK justinfan${Math.floor(10000 + Math.random() * 89999)}`);
+    ws.send(`JOIN #${channel}`);
+    setStatus('online');
+    addSystemMessage(`Connected to #${channel} (${emoteMap.size} third-party emotes loaded).`);
+  };
+
+  ws.onmessage = (event) => {
+    const lines = event.data.split('\r\n');
+    for (const line of lines) {
+      if (!line) continue;
+      if (line.startsWith('PING')) {
+        ws.send('PONG :tmi.twitch.tv');
+        continue;
+      }
+      if (line.includes('PRIVMSG')) {
+        parseAndRenderMessage(line);
+      }
+    }
+  };
+
+  ws.onclose = () => {
+    setStatus('offline');
+    addSystemMessage('Disconnected. Reconnecting in 3s...');
+    setTimeout(() => {
+      if (settings.channel === channel) connectToChannel(channel);
+    }, 3000);
+  };
+}
+
+function setStatus(state) {
+  statusDot.className = `dot ${state}`;
+  statusDot.title = state.toUpperCase();
+}
+
+async function loadThirdPartyEmotes(channelName) {
+  await Promise.allSettled([
+    fetch('https://7tv.io')
+      .then(r => r.json())
+      .then(data => data.emotes?.forEach(e => emoteMap.set(e.name, `https://7tv.app{e.id}/2x.webp`))),
+    fetch('https://betterttv.net')
+      .then(r => r.json())
+      .then(list => list.forEach(e => emoteMap.set(e.code, `https://betterttv.net{e.id}/2x`))),
+    fetch('https://frankerfacez.com')
+      .then(r => r.json())
+      .then(data => {
+        Object.values(data.sets || {}).forEach(set =>
+          set.emoticons?.forEach(e => emoteMap.set(e.name, e.urls['2'] || e.urls['1']))
+        );
+      })
+  ]);
+
+  try {
+    const userRes = await fetch(`https://ivr.fi{encodeURIComponent(channelName)}`);
+    const userData = await userRes.json();
+    const twitchId = Array.isArray(userData) ? userData[0]?.id : userData?.id;
+    if (!twitchId) return;
+
+    await Promise.allSettled([
+      fetch(`https://7tv.io{twitchId}`)
+        .then(r => r.json())
+        .then(data => data.emote_set?.emotes?.forEach(e => emoteMap.set(e.name, `https://7tv.app{e.id}/2x.webp`))),
+      fetch(`https://betterttv.net{twitchId}`)
+        .then(r => r.json())
+        .then(data => {
+          [...(data.channelEmotes || []), ...(data.sharedEmotes || [])].forEach(e =>
+            emoteMap.set(e.code, `https://betterttv.net{e.id}/2x`)
+          );
+        }),
+      fetch(`https://frankerfacez.com{twitchId}`)
+        .then(r => r.json())
+        .then(data => {
+          Object.values(data.sets || {}).forEach(set =>
+            set.emoticons?.forEach(e => emoteMap.set(e.name, e.urls['2'] || e.urls['1']))
+          );
+        })
+    ]);
+  } catch (err) {
+    console.warn('Could not load channel-specific emotes:', err);
+  }
+}
+
+function parseAndRenderMessage(raw) {
+  const tagPart = raw.startsWith('@') ? raw.slice(1, raw.indexOf(' ')) : '';
+  const tags = {};
+  tagPart.split(';').forEach(pair => {
+    const [k, v] = pair.split('=');
+    tags[k] = v || '';
+  });
+
+  const msgMatch = raw.match(/PRIVMSG #\S+ :(.*)$/);
+  if (!msgMatch) return;
+  const text = msgMatch[1];
+
+  if (settings.hideCommands && text.trim().startsWith('!')) return;
+
+  messageTimestamps.push(Date.now());
+
+  const displayName = tags['display-name'] || 'Chatter';
+  const safeColor = ensureReadableColor(tags['color'] || '#9147ff');
+  const badges = tags['badges'] || '';
+  const lowerText = text.toLowerCase();
+
+  const isFirstMsg = tags['first-msg'] === '1';
+  const isMod = badges.includes('moderator/');
+  const isBroadcaster = badges.includes('broadcaster/');
+  const isVip = badges.includes('vip/');
+  const isSub = badges.includes('subscriber/') || badges.includes('founder/');
+  const isMention = lowerText.includes(`@${settings.channel}`);
+
+  const keywordList = settings.keywords
+    .split(',')
+    .map(k => k.trim().toLowerCase())
+    .filter(Boolean);
+  const isKeywordMatch = keywordList.some(kw => lowerText.includes(kw));
+
+  const row = document.createElement('div');
+  row.className = 'chat-line';
+  if (isFirstMsg) row.classList.add('first-msg');
+  else if (isMention) row.classList.add('mention-msg');
+  else if (isKeywordMatch) row.classList.add('keyword-msg');
+  else if (isMod || isBroadcaster) row.classList.add('mod-msg');
+
+  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const timeSpan = document.createElement('span');
+  timeSpan.className = 'timestamp';
+  timeSpan.textContent = time;
+  row.appendChild(timeSpan);
+
+  if (isBroadcaster) row.appendChild(makeBadge('HOST', 'broadcaster'));
+  if (isMod) row.appendChild(makeBadge('MOD', 'mod'));
+  if (isVip) row.appendChild(makeBadge('VIP', 'vip'));
+  if (isSub) row.appendChild(makeBadge('SUB', 'sub'));
+  if (isFirstMsg) row.appendChild(makeBadge('1ST', 'first'));
+
+  const userSpan = document.createElement('span');
+  userSpan.className = 'username';
+  userSpan.style.color = safeColor;
+  userSpan.textContent = `${displayName}:`;
+  row.appendChild(userSpan);
+
+  const msgSpan = document.createElement('span');
+  msgSpan.className = 'message-text';
+  msgSpan.appendChild(buildMessageFragment(text, tags['emotes']));
+  row.appendChild(msgSpan);
+
+  chatContainer.appendChild(row);
+
+  while (chatContainer.children.length > MAX_MESSAGES) {
+    chatContainer.removeChild(chatContainer.firstChild);
+  }
+
+  if (!isPaused) {
+    chatContainer.scrollTop = chatContainer.scrollHeight;
+  }
+}
+
+function makeBadge(label, cls) {
+  const b = document.createElement('span');
+  b.className = `badge ${cls}`;
+  b.textContent = label;
+  return b;
+}
+
+function buildMessageFragment(text, twitchEmoteTag) {
+  const frag = document.createDocumentFragment();
+  const nativeRanges = [];
+
+  if (twitchEmoteTag) {
+    twitchEmoteTag.split('/').forEach(group => {
+      const [id, positions] = group.split(':');
+      if (!positions) return;
+      positions.split(',').forEach(range => {
+        const [start, end] = range.split('-').map(Number);
+        nativeRanges.push({ start, end, id });
+      });
+    });
+    nativeRanges.sort((a, b) => a.start - b.start);
+  }
+
+  const chars = Array.from(text);
+  let cursor = 0;
+
+  const appendTextWithThirdPartyEmotes = (chunk) => {
+    const words = chunk.split(/(\s+)/);
+    for (const word of words) {
+      if (emoteMap.has(word)) {
+        const img = document.createElement('img');
+        img.src = emoteMap.get(word);
+        img.alt = word;
+        img.title = word;
+        img.className = 'emote';
+        frag.appendChild(img);
+      } else {
+        frag.appendChild(document.createTextNode(word));
+      }
+    }
+  };
+
+  for (const { start, end, id } of nativeRanges) {
+    if (start > cursor) {
+      appendTextWithThirdPartyEmotes(chars.slice(cursor, start).join(''));
+    }
+    const emoteCode = chars.slice(start, end + 1).join('');
+    const img = document.createElement('img');
+    img.src = `https://jtvnw.net{id}/default/dark/2.0`;
+    img.alt = emoteCode;
+    img.title = emoteCode;
+    img.className = 'emote';
+    frag.appendChild(img);
+    cursor = end + 1;
+  }
+
+  if (cursor < chars.length) {
+    appendTextWithThirdPartyEmotes(chars.slice(cursor).join(''));
+  }
+
+  return frag;
+}
+
+function ensureReadableColor(hex) {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return '#bf94ff';
+  let r = parseInt(clean.slice(0, 2), 16);
+  let g = parseInt(clean.slice(2, 4), 16);
+  let b = parseInt(clean.slice(4, 6), 16);
+  const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+  if (luminance < 95) {
+    const boost = 95 - luminance;
+    r = Math.min(255, Math.round(r + boost));
+    g = Math.min(255, Math.round(g + boost));
+    b = Math.min(255, Math.round(b + boost));
+  }
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+function addSystemMessage(msg) {
+  const div = document.createElement('div');
+  div.className = 'chat-line system-msg';
+  div.textContent = msg;
+  chatContainer.appendChild(div);
+}
+
+initSettingsUI();
+if (settings.channel) {
+  connectToChannel(settings.channel);
+}
