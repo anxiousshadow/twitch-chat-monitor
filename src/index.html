@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Twitch Chat Monitor</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="theme-oled font-sans">
+  <header id="toolbar">
+    <form id="channel-form" class="channel-box">
+      <span id="status-dot" class="dot offline" title="Disconnected"></span>
+      <input
+        type="text"
+        id="channel-input"
+        placeholder="Channel name..."
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <button type="submit" id="connect-btn">Join</button>
+    </form>
+
+    <div class="controls">
+      <span id="msg-rate" class="stat-pill hide-compact" title="Messages per minute">0 msg/m</span>
+      <button id="toggle-cmds" class="icon-btn active hide-compact" title="Hide !commands">!Cmds: Off</button>
+      <div class="font-control hide-compact" title="Text Size">
+        <button id="font-down" class="icon-btn">A-</button>
+        <span id="font-label">20px</span>
+        <button id="font-up" class="icon-btn">A+</button>
+      </div>
+      <button id="settings-toggle" class="icon-btn" title="Customize Appearance">⚙️</button>
+    </div>
+  </header>
+
+  <section id="settings-panel" class="hidden">
+    <div class="settings-grid">
+      <label class="setting-item">
+        <span>Theme</span>
+        <select id="opt-theme">
+          <option value="theme-oled">OLED Pitch Black</option>
+          <option value="theme-twitch">Twitch Dark</option>
+          <option value="theme-slate">High-Contrast Slate</option>
+        </select>
+      </label>
+
+      <label class="setting-item">
+        <span>Font Family</span>
+        <select id="opt-font">
+          <option value="font-sans">Clean Sans (UI)</option>
+          <option value="font-impact">Heavy Display</option>
+          <option value="font-mono">Monospace</option>
+        </select>
+      </label>
+
+      <label class="setting-item">
+        <span>Text Weight</span>
+        <select id="opt-weight">
+          <option value="500">Medium (500)</option>
+          <option value="700">Bold (700)</option>
+          <option value="800">Extra Bold (800)</option>
+        </select>
+      </label>
+
+      <label class="setting-item">
+        <span>Emote Size</span>
+        <select id="opt-emote-scale">
+          <option value="1.2">Standard (1.2x)</option>
+          <option value="1.5" selected>Large (1.5x)</option>
+          <option value="2.0">XL Meme Mode (2.0x)</option>
+        </select>
+      </label>
+
+      <label class="setting-item">
+        <span>Badge Style</span>
+        <select id="opt-badges">
+          <option value="pill">Solid Pills</option>
+          <option value="outline">Minimal Outlines</option>
+          <option value="hidden">Hidden</option>
+        </select>
+      </label>
+
+      <label class="setting-item">
+        <span>Line Spacing</span>
+        <select id="opt-spacing">
+          <option value="6px">Tight</option>
+          <option value="10px" selected>Comfortable</option>
+          <option value="15px">Spacious</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="settings-row">
+      <label class="setting-item grow">
+        <span>Highlight Keywords (comma-separated)</span>
+        <input type="text" id="opt-keywords" placeholder="e.g. giveaway, gg, yourname" />
+      </label>
+    </div>
+
+    <div class="settings-toggles">
+      <label><input type="checkbox" id="opt-timestamps" checked /> Timestamps</label>
+      <label><input type="checkbox" id="opt-alternating" checked /> Alternating Rows</label>
+      <label><input type="checkbox" id="opt-compact" /> Compact Header</label>
+    </div>
+  </section>
+
+  <div id="pause-banner" class="hidden">
+    Scroll Paused — Move mouse away or click to resume
+  </div>
+
+  <main id="chat-container" aria-live="polite"></main>
+
+  <script src="app.js"></script>
+</body>
+</html>
