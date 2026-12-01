@@ -193,7 +193,6 @@ body.compact-header .hide-compact {
 .setting-item input[type="text"]:focus {
   border-color: var(--accent);
 }
-
 .settings-toggles {
   display: flex;
   flex-wrap: wrap;
@@ -269,6 +268,17 @@ body.alt-rows .chat-line:nth-child(even) {
   font-variant-numeric: tabular-nums;
 }
 body.hide-timestamps .timestamp { display: none; }
+
+.chat-badge-icon {
+  height: 1.05em;
+  width: 1.05em;
+  vertical-align: middle;
+  margin-right: 5px;
+  margin-top: -3px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+body.badges-hidden .chat-badge-icon { display: none; }
 
 .badge {
   display: inline-block;
