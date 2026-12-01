@@ -26,6 +26,17 @@ jobs:
         with:
           tool: tauri-cli@2
 
+      - name: Generate default app icons
+        working-directory: src-tauri
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $bmp = New-Object System.Drawing.Bitmap(512, 512)
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.Clear([System.Drawing.Color]::FromArgb(145, 71, 255))
+          $bmp.Save("app-icon.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          cargo tauri icon app-icon.png
+
       - name: Build Tauri Windows App
         working-directory: src-tauri
         run: cargo tauri build --no-bundle
