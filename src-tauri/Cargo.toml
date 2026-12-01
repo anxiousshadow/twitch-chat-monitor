@@ -5,7 +5,7 @@ edition = "2021"
 
 [[bin]]
 name = "twitch-chat-monitor"
-path = "src/main.rs"
+path = "main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
