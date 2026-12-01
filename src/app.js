@@ -17,6 +17,10 @@ let badgeMap = new Map();
 let messageTimestamps = [];
 const MAX_MESSAGES = 250;
 
+function makeUrl(parts) {
+  return ['https:', '', ...parts].join('/');
+}
+
 const defaultSettings = {
   channel: '',
   fontSize: 20,
@@ -32,17 +36,16 @@ const defaultSettings = {
   alternating: true,
   compact: false,
   hoverPause: false,
-  badgeVersion: 4
+  badgeVersion: 5
 };
 
 const savedRaw = JSON.parse(localStorage.getItem('chatMonitorSettings') || '{}');
-if (savedRaw.badgeVersion !== 4) {
+if (savedRaw.badgeVersion !== 5) {
   savedRaw.badges = 'icons';
-  savedRaw.badgeVersion = 4;
+  savedRaw.badgeVersion = 5;
 }
 let settings = { ...defaultSettings, ...savedRaw };
 
-// Native Rust JSON fetcher (100% immune to CORS)
 async function getJson(url) {
   if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) {
     const raw = await window.__TAURI__.core.invoke('fetch_json', { url: url });
@@ -228,7 +231,7 @@ async function connectToChannel(channel) {
     ws.close();
   }
 
-  ws = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
+  ws = new WebSocket(['wss:', '', 'irc-ws.chat.twitch.tv:443'].join('/'));
 
   ws.onopen = () => {
     ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
@@ -282,53 +285,73 @@ async function loadTwitchBadges(channelName) {
     }
   };
 
+  const globalBadgesUrl = makeUrl(['api.ivr.fi', 'v2', 'twitch', 'badges', 'global']);
+  const channelBadgesUrl = makeUrl(['api.ivr.fi', 'v2', 'twitch', 'badges', 'channel']) + '?login=' + encodeURIComponent(channelName);
+
   await Promise.allSettled([
-    getJson('https://ivr.fi').then(parseBadgeSets),
-    getJson('https://ivr.fi' + encodeURIComponent(channelName)).then(parseBadgeSets)
+    getJson(globalBadgesUrl).then(parseBadgeSets),
+    getJson(channelBadgesUrl).then(parseBadgeSets)
   ]);
 }
 
 async function loadThirdPartyEmotes(channelName) {
+  const sevenTvGlobal = makeUrl(['7tv.io', 'v3', 'emote-sets', 'global']);
+  const bttvGlobal = makeUrl(['api.betterttv.net', '3', 'cached', 'emotes', 'global']);
+  const ffzGlobal = makeUrl(['://frankerfacez.com', 'v1', 'set', 'global']);
+
   await Promise.allSettled([
-    getJson('https://7tv.io').then(data => {
+    getJson(sevenTvGlobal).then(data => {
       if (data && Array.isArray(data.emotes)) {
-        data.emotes.forEach(e => emoteMap.set(e.name, 'https://7tv.app' + e.id + '/2x.webp'));
+        data.emotes.forEach(e => emoteMap.set(e.name, makeUrl(['cdn.7tv.app', 'emote', e.id, '2x.webp'])));
       }
     }),
-    getJson('https://betterttv.net').then(list => {
+    getJson(bttvGlobal).then(list => {
       if (Array.isArray(list)) {
-        list.forEach(e => emoteMap.set(e.code, 'https://betterttv.net' + e.id + '/2x'));
+        list.forEach(e => emoteMap.set(e.code, makeUrl(['cdn.betterttv.net', 'emote', e.id, '2x'])));
       }
     }),
-    getJson('https://frankerfacez.com').then(data => {
+    getJson(ffzGlobal).then(data => {
       Object.values((data && data.sets) || {}).forEach(set => {
         if (set && Array.isArray(set.emoticons)) {
-          set.emoticons.forEach(e => emoteMap.set(e.name, e.urls['2'] || e.urls['1']));
+          set.emoticons.forEach(e => {
+            let u = e.urls['2'] || e.urls['1'];
+            if (u && u.startsWith('//')) u = 'https:' + u;
+            if (u) emoteMap.set(e.name, u);
+          });
         }
       });
     })
   ]);
 
   try {
-    const userData = await getJson('https://ivr.fi' + encodeURIComponent(channelName));
+    const userUrl = makeUrl(['api.ivr.fi', 'v2', 'twitch', 'user']) + '?login=' + encodeURIComponent(channelName);
+    const userData = await getJson(userUrl);
     const userObj = Array.isArray(userData) ? userData.at(0) : userData;
     const twitchId = userObj && userObj.id;
     if (!twitchId) return;
 
+    const sevenTvChan = makeUrl(['7tv.io', 'v3', 'users', 'twitch', twitchId]);
+    const bttvChan = makeUrl(['api.betterttv.net', '3', 'cached', 'users', 'twitch', twitchId]);
+    const ffzChan = makeUrl(['://frankerfacez.com', 'v1', 'room', 'id', twitchId]);
+
     await Promise.allSettled([
-      getJson('https://7tv.io' + twitchId).then(data => {
+      getJson(sevenTvChan).then(data => {
         if (data && data.emote_set && Array.isArray(data.emote_set.emotes)) {
-          data.emote_set.emotes.forEach(e => emoteMap.set(e.name, 'https://7tv.app' + e.id + '/2x.webp'));
+          data.emote_set.emotes.forEach(e => emoteMap.set(e.name, makeUrl(['cdn.7tv.app', 'emote', e.id, '2x.webp'])));
         }
       }),
-      getJson('https://betterttv.net' + twitchId).then(data => {
+      getJson(bttvChan).then(data => {
         const allBttv = [...((data && data.channelEmotes) || []), ...((data && data.sharedEmotes) || [])];
-        allBttv.forEach(e => emoteMap.set(e.code, 'https://betterttv.net' + e.id + '/2x'));
+        allBttv.forEach(e => emoteMap.set(e.code, makeUrl(['cdn.betterttv.net', 'emote', e.id, '2x'])));
       }),
-      getJson('https://frankerfacez.com' + twitchId).then(data => {
+      getJson(ffzChan).then(data => {
         Object.values((data && data.sets) || {}).forEach(set => {
           if (set && Array.isArray(set.emoticons)) {
-            set.emoticons.forEach(e => emoteMap.set(e.name, e.urls['2'] || e.urls['1']));
+            set.emoticons.forEach(e => {
+              let u = e.urls['2'] || e.urls['1'];
+              if (u && u.startsWith('//')) u = 'https:' + u;
+              if (u) emoteMap.set(e.name, u);
+            });
           }
         });
       })
@@ -505,9 +528,8 @@ function buildMessageFragment(text, twitchEmoteTag, offset = 0) {
       appendTextWithThirdPartyEmotes(chars.slice(cursor, start).join(''));
     }
     const emoteCode = chars.slice(start, end + 1).join('');
-    frag.appendChild(
-      createEmoteImg('https://jtvnw.net' + id + '/default/dark/2.0', emoteCode)
-    );
+    const nativeEmoteUrl = makeUrl(['static-cdn.jtvnw.net', 'emoticons', 'v2', id, 'default', 'dark', '2.0']);
+    frag.appendChild(createEmoteImg(nativeEmoteUrl, emoteCode));
     cursor = end + 1;
   }
 
