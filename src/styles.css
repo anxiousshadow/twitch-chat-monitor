@@ -245,7 +245,6 @@ body.alt-rows .chat-line:nth-child(even) {
   background-color: var(--bg-row-alt);
 }
 
-/* Reply Quote Preview */
 .reply-context {
   display: block;
   font-size: 0.72em;
@@ -261,7 +260,6 @@ body.alt-rows .chat-line:nth-child(even) {
   color: #b8b8cc;
 }
 
-/* Highlights & Event Cards */
 .chat-line.first-msg {
   background: rgba(145, 71, 255, 0.14) !important;
   border-left-color: #9147ff;
@@ -362,6 +360,20 @@ body.badges-outline .badge.first { color: #ffb800; }
 .username {
   font-weight: 800;
   margin-right: 6px;
+  cursor: pointer;
+}
+.username:hover {
+  text-decoration: underline;
+}
+
+.chat-link {
+  color: #bf94ff;
+  text-decoration: underline;
+  cursor: pointer;
+  word-break: break-all;
+}
+.chat-link:hover {
+  color: #d8bfff;
 }
 
 .message-text {
