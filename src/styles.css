@@ -387,3 +387,155 @@ body.badges-outline .badge.first { color: #ffb800; }
   vertical-align: middle;
   margin: -4px 2px;
 }
+
+/* In-App Twitch Viewer Card */
+#viewer-card-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 16px;
+}
+
+#viewer-card {
+  width: 100%;
+  max-width: 390px;
+  background: #18181b;
+  border: 1px solid #2f2f38;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 18px 45px rgba(0, 0, 0, 0.75);
+}
+
+.vc-banner {
+  height: 68px;
+  background: linear-gradient(135deg, #4c1d95, #1f1f28);
+  background-size: cover;
+  background-position: center;
+  position: relative;
+}
+
+.vc-close-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  width: 28px;
+  height: 28px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.vc-close-btn:hover { background: #e91916; }
+
+.vc-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px 12px 16px;
+  margin-top: -26px;
+  position: relative;
+}
+
+.vc-avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 3px solid #18181b;
+  background: #0e0e10;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.vc-identity {
+  padding-top: 26px;
+  min-width: 0;
+}
+
+.vc-name {
+  font-size: 18px;
+  font-weight: 800;
+  color: #fff;
+}
+
+.vc-meta {
+  font-size: 12px;
+  color: #adadb8;
+  margin-top: 2px;
+}
+
+.vc-section {
+  padding: 10px 16px;
+  border-top: 1px solid #26262e;
+}
+
+.vc-label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #8a8a9e;
+  margin-bottom: 6px;
+}
+
+.vc-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vc-badges img {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+}
+
+.vc-links {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid #26262e;
+}
+
+.vc-btn {
+  flex: 1;
+  background: #26262e;
+  color: #fff;
+  border: 1px solid #383844;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.vc-btn:hover { background: #343440; }
+.vc-btn.primary {
+  background: #9147ff;
+  border-color: #9147ff;
+}
+.vc-btn.primary:hover { background: #772ce8; }
+
+.vc-messages {
+  max-height: 150px;
+  overflow-y: auto;
+  background: #0e0e10;
+  border: 1px solid #26262e;
+  border-radius: 6px;
+  padding: 8px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vc-msg-row {
+  color: #efeff1;
+  line-height: 1.35;
+}
+.vc-msg-time {
+  color: #7a7a8c;
+  font-size: 11px;
+  margin-right: 6px;
+}
