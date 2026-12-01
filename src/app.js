@@ -12,6 +12,7 @@ const pauseBanner = document.getElementById('pause-banner');
 let ws = null;
 let isPaused = false;
 let emoteMap = new Map();
+let badgeMap = new Map();
 let messageTimestamps = [];
 const MAX_MESSAGES = 250;
 
@@ -23,16 +24,22 @@ const defaultSettings = {
   fontFamily: 'font-sans',
   fontWeight: '500',
   emoteScale: '1.5',
-  badges: 'pill',
+  badges: 'icons',
   spacing: '10px',
   keywords: '',
   timestamps: true,
   alternating: true,
   compact: false,
-  hoverPause: false
+  hoverPause: false,
+  badgeVersion: 2
 };
 
-let settings = { ...defaultSettings, ...JSON.parse(localStorage.getItem('chatMonitorSettings') || '{}') };
+const savedRaw = JSON.parse(localStorage.getItem('chatMonitorSettings') || '{}');
+if (!savedRaw.badgeVersion) {
+  savedRaw.badges = 'icons';
+  savedRaw.badgeVersion = 2;
+}
+let settings = { ...defaultSettings, ...savedRaw };
 
 async function toggleFullscreen() {
   try {
@@ -153,7 +160,6 @@ function initSettingsUI() {
 
   saveAndApplySettings();
 }
-
 chatContainer.addEventListener('mouseenter', () => {
   if (settings.hoverPause) setPaused(true);
 });
@@ -187,15 +193,20 @@ channelForm.onsubmit = (e) => {
   const target = channelInput.value.trim().toLowerCase().replace(/^#/, '');
   if (target) connectToChannel(target);
 };
+
 async function connectToChannel(channel) {
   settings.channel = channel;
   saveAndApplySettings();
   chatContainer.innerHTML = '';
   emoteMap.clear();
+  badgeMap.clear();
   setStatus('connecting');
-  addSystemMessage(`Connecting to #${channel} and loading 7TV / BTTV / FFZ emotes...`);
+  addSystemMessage(`Connecting to #${channel} and loading badges + 7TV / BTTV / FFZ emotes...`);
 
-  await loadThirdPartyEmotes(channel);
+  await Promise.allSettled([
+    loadTwitchBadges(channel),
+    loadThirdPartyEmotes(channel)
+  ]);
 
   if (ws) {
     ws.onclose = null;
@@ -210,7 +221,7 @@ async function connectToChannel(channel) {
     ws.send(`NICK justinfan${Math.floor(10000 + Math.random() * 89999)}`);
     ws.send(`JOIN #${channel}`);
     setStatus('online');
-    addSystemMessage(`Connected to #${channel} (${emoteMap.size} third-party emotes loaded).`);
+    addSystemMessage(`Connected to #${channel} (${badgeMap.size} badges & ${emoteMap.size} third-party emotes loaded).`);
   };
 
   ws.onmessage = (event) => {
@@ -241,6 +252,43 @@ function setStatus(state) {
   statusDot.title = state.toUpperCase();
 }
 
+async function loadTwitchBadges(channelName) {
+  try {
+    const res = await fetch('https://twitch.tv', {
+      method: 'POST',
+      headers: {
+        'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        query: `query($login: String!) {
+          badges { setID version title imageURL(size: DOUBLE) }
+          user(login: $login) {
+            broadcastBadges { setID version title imageURL(size: DOUBLE) }
+          }
+        }`,
+        variables: { login: channelName }
+      })
+    });
+    const json = await res.json();
+    const globalList = json?.data?.badges || [];
+    const channelList = json?.data?.user?.broadcastBadges || [];
+
+    for (const b of globalList) {
+      if (b?.setID && b?.version && b?.imageURL) {
+        badgeMap.set(`${b.setID}/${b.version}`, { url: b.imageURL, title: b.title || b.setID });
+      }
+    }
+    for (const b of channelList) {
+      if (b?.setID && b?.version && b?.imageURL) {
+        badgeMap.set(`${b.setID}/${b.version}`, { url: b.imageURL, title: b.title || b.setID });
+      }
+    }
+  } catch (err) {
+    console.warn('Could not load Twitch badge icons:', err);
+  }
+}
+
 async function loadThirdPartyEmotes(channelName) {
   await Promise.allSettled([
     fetch('https://7tv.io')
@@ -261,7 +309,7 @@ async function loadThirdPartyEmotes(channelName) {
   try {
     const userRes = await fetch(`https://ivr.fi{encodeURIComponent(channelName)}`);
     const userData = await userRes.json();
-    const twitchId = Array.isArray(userData) ? userData[0]?.id : userData?.id;
+    const twitchId = Array.isArray(userData) ? userData?.id : userData?.id;
     if (!twitchId) return;
 
     await Promise.allSettled([
@@ -287,7 +335,6 @@ async function loadThirdPartyEmotes(channelName) {
     console.warn('Could not load channel-specific emotes:', err);
   }
 }
-
 function parseAndRenderMessage(raw) {
   const tagPart = raw.startsWith('@') ? raw.slice(1, raw.indexOf(' ')) : '';
   const tags = {};
@@ -298,7 +345,13 @@ function parseAndRenderMessage(raw) {
 
   const msgMatch = raw.match(/PRIVMSG #\S+ :(.*)$/);
   if (!msgMatch) return;
-  const text = msgMatch[1];
+  let text = msgMatch;
+
+  let isAction = false;
+  if (text.startsWith('\u0001ACTION ')) {
+    isAction = true;
+    text = text.slice(8).replace(/\u0001$/, '');
+  }
 
   if (settings.hideCommands && text.trim().startsWith('!')) return;
 
@@ -306,14 +359,14 @@ function parseAndRenderMessage(raw) {
 
   const displayName = tags['display-name'] || 'Chatter';
   const safeColor = ensureReadableColor(tags['color'] || '#9147ff');
-  const badges = tags['badges'] || '';
+  const badgesTag = tags['badges'] || '';
   const lowerText = text.toLowerCase();
 
   const isFirstMsg = tags['first-msg'] === '1';
-  const isMod = badges.includes('moderator/');
-  const isBroadcaster = badges.includes('broadcaster/');
-  const isVip = badges.includes('vip/');
-  const isSub = badges.includes('subscriber/') || badges.includes('founder/');
+  const isMod = badgesTag.includes('moderator/');
+  const isBroadcaster = badgesTag.includes('broadcaster/');
+  const isVip = badgesTag.includes('vip/');
+  const isSub = badgesTag.includes('subscriber/') || badgesTag.includes('founder/');
   const isMention = lowerText.includes(`@${settings.channel}`);
 
   const keywordList = settings.keywords
@@ -335,21 +388,41 @@ function parseAndRenderMessage(raw) {
   timeSpan.textContent = time;
   row.appendChild(timeSpan);
 
-  if (isBroadcaster) row.appendChild(makeBadge('HOST', 'broadcaster'));
-  if (isMod) row.appendChild(makeBadge('MOD', 'mod'));
-  if (isVip) row.appendChild(makeBadge('VIP', 'vip'));
-  if (isSub) row.appendChild(makeBadge('SUB', 'sub'));
-  if (isFirstMsg) row.appendChild(makeBadge('1ST', 'first'));
+  if (settings.badges === 'icons' && badgesTag) {
+    badgesTag.split(',').forEach(entry => {
+      const info = badgeMap.get(entry);
+      if (info) {
+        const img = document.createElement('img');
+        img.referrerPolicy = 'no-referrer';
+        img.src = info.url;
+        img.alt = info.title;
+        img.title = info.title;
+        img.className = 'chat-badge-icon';
+        row.appendChild(img);
+      }
+    });
+    if (isFirstMsg) row.appendChild(makeBadge('1ST', 'first'));
+  } else if (settings.badges !== 'hidden') {
+    if (isBroadcaster) row.appendChild(makeBadge('HOST', 'broadcaster'));
+    if (isMod) row.appendChild(makeBadge('MOD', 'mod'));
+    if (isVip) row.appendChild(makeBadge('VIP', 'vip'));
+    if (isSub) row.appendChild(makeBadge('SUB', 'sub'));
+    if (isFirstMsg) row.appendChild(makeBadge('1ST', 'first'));
+  }
 
   const userSpan = document.createElement('span');
   userSpan.className = 'username';
   userSpan.style.color = safeColor;
-  userSpan.textContent = `${displayName}:`;
+  userSpan.textContent = isAction ? `${displayName} ` : `${displayName}:`;
   row.appendChild(userSpan);
 
   const msgSpan = document.createElement('span');
   msgSpan.className = 'message-text';
-  msgSpan.appendChild(buildMessageFragment(text, tags['emotes']));
+  if (isAction) {
+    msgSpan.style.color = safeColor;
+    msgSpan.style.fontStyle = 'italic';
+  }
+  msgSpan.appendChild(buildMessageFragment(text, tags['emotes'], isAction ? 8 : 0));
   row.appendChild(msgSpan);
 
   chatContainer.appendChild(row);
@@ -370,7 +443,7 @@ function makeBadge(label, cls) {
   return b;
 }
 
-function buildMessageFragment(text, twitchEmoteTag) {
+function buildMessageFragment(text, twitchEmoteTag, offset = 0) {
   const frag = document.createDocumentFragment();
   const nativeRanges = [];
 
@@ -379,8 +452,10 @@ function buildMessageFragment(text, twitchEmoteTag) {
       const [id, positions] = group.split(':');
       if (!positions) return;
       positions.split(',').forEach(range => {
-        const [start, end] = range.split('-').map(Number);
-        nativeRanges.push({ start, end, id });
+        const [rawStart, rawEnd] = range.split('-').map(Number);
+        const start = rawStart - offset;
+        const end = rawEnd - offset;
+        if (start >= 0) nativeRanges.push({ start, end, id });
       });
     });
     nativeRanges.sort((a, b) => a.start - b.start);
