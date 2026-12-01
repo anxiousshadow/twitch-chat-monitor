@@ -11,6 +11,7 @@ const pauseBanner = document.getElementById('pause-banner');
 
 let ws = null;
 let isPaused = false;
+let isZenFullscreen = false;
 let emoteMap = new Map();
 let badgeMap = new Map();
 let messageTimestamps = [];
@@ -41,30 +42,33 @@ if (!savedRaw.badgeVersion) {
 }
 let settings = { ...defaultSettings, ...savedRaw };
 
-async function toggleFullscreen() {
+async function setZenFullscreen(enable) {
+  isZenFullscreen = enable;
+  document.body.classList.toggle('zen-fullscreen', enable);
+  fullscreenToggleBtn.classList.toggle('active', enable);
+
   try {
     if (window.__TAURI__?.window) {
       const appWindow = window.__TAURI__.window.getCurrentWindow();
-      const full = await appWindow.isFullscreen();
-      await appWindow.setFullscreen(!full);
-      fullscreenToggleBtn.classList.toggle('active', !full);
-    } else if (!document.fullscreenElement) {
+      await appWindow.setFullscreen(enable);
+    } else if (enable && !document.fullscreenElement) {
       await document.documentElement.requestFullscreen();
-      fullscreenToggleBtn.classList.add('active');
-    } else {
+    } else if (!enable && document.fullscreenElement) {
       await document.exitFullscreen();
-      fullscreenToggleBtn.classList.remove('active');
     }
   } catch (err) {
     console.error('Fullscreen toggle failed:', err);
   }
 }
 
-fullscreenToggleBtn.onclick = toggleFullscreen;
+fullscreenToggleBtn.onclick = () => setZenFullscreen(!isZenFullscreen);
+
 window.addEventListener('keydown', (e) => {
   if (e.key === 'F11') {
     e.preventDefault();
-    toggleFullscreen();
+    setZenFullscreen(!isZenFullscreen);
+  } else if (e.key === 'Escape' && isZenFullscreen) {
+    setZenFullscreen(false);
   }
 });
 
@@ -87,7 +91,8 @@ function saveAndApplySettings() {
     `badges-${settings.badges}`,
     settings.timestamps ? '' : 'hide-timestamps',
     settings.alternating ? 'alt-rows' : '',
-    settings.compact ? 'compact-header' : ''
+    settings.compact ? 'compact-header' : '',
+    isZenFullscreen ? 'zen-fullscreen' : ''
   ].filter(Boolean).join(' ');
 }
 
@@ -309,7 +314,7 @@ async function loadThirdPartyEmotes(channelName) {
   try {
     const userRes = await fetch(`https://ivr.fi{encodeURIComponent(channelName)}`);
     const userData = await userRes.json();
-    const twitchId = Array.isArray(userData) ? userData?.id : userData?.id;
+    const twitchId = Array.isArray(userData) ? userData[0]?.id : userData?.id;
     if (!twitchId) return;
 
     await Promise.allSettled([
@@ -345,7 +350,7 @@ function parseAndRenderMessage(raw) {
 
   const msgMatch = raw.match(/PRIVMSG #\S+ :(.*)$/);
   if (!msgMatch) return;
-  let text = msgMatch;
+  let text = msgMatch[1];
 
   let isAction = false;
   if (text.startsWith('\u0001ACTION ')) {
