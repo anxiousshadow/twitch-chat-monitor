@@ -32,13 +32,13 @@ const defaultSettings = {
   alternating: true,
   compact: false,
   hoverPause: false,
-  badgeVersion: 2
+  badgeVersion: 3
 };
 
 const savedRaw = JSON.parse(localStorage.getItem('chatMonitorSettings') || '{}');
-if (!savedRaw.badgeVersion) {
+if (savedRaw.badgeVersion !== 3) {
   savedRaw.badges = 'icons';
-  savedRaw.badgeVersion = 2;
+  savedRaw.badgeVersion = 3;
 }
 let settings = { ...defaultSettings, ...savedRaw };
 
@@ -258,40 +258,28 @@ function setStatus(state) {
 }
 
 async function loadTwitchBadges(channelName) {
-  try {
-    const res = await fetch('https://twitch.tv', {
-      method: 'POST',
-      headers: {
-        'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko',
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        query: `query($login: String!) {
-          badges { setID version title imageURL(size: DOUBLE) }
-          user(login: $login) {
-            broadcastBadges { setID version title imageURL(size: DOUBLE) }
-          }
-        }`,
-        variables: { login: channelName }
-      })
-    });
-    const json = await res.json();
-    const globalList = json?.data?.badges || [];
-    const channelList = json?.data?.user?.broadcastBadges || [];
+  const parseBadgeSets = (sets) => {
+    if (!Array.isArray(sets)) return;
+    for (const set of sets) {
+      const setId = set.set_id || set.setID;
+      const versions = set.versions || [];
+      for (const v of versions) {
+        const url = v.image_url_2x || v.image_url_4x || v.image_url_1x || v.imageURL;
+        if (setId && v.id && url) {
+          badgeMap.set(`${setId}/${v.id}`, { url, title: v.title || setId });
+        }
+      }
+    }
+  };
 
-    for (const b of globalList) {
-      if (b?.setID && b?.version && b?.imageURL) {
-        badgeMap.set(`${b.setID}/${b.version}`, { url: b.imageURL, title: b.title || b.setID });
-      }
-    }
-    for (const b of channelList) {
-      if (b?.setID && b?.version && b?.imageURL) {
-        badgeMap.set(`${b.setID}/${b.version}`, { url: b.imageURL, title: b.title || b.setID });
-      }
-    }
-  } catch (err) {
-    console.warn('Could not load Twitch badge icons:', err);
-  }
+  await Promise.allSettled([
+    fetch('https://ivr.fi')
+      .then(r => r.json())
+      .then(parseBadgeSets),
+    fetch(`https://ivr.fi{encodeURIComponent(channelName)}`)
+      .then(r => r.json())
+      .then(parseBadgeSets)
+  ]);
 }
 
 async function loadThirdPartyEmotes(channelName) {
@@ -314,7 +302,8 @@ async function loadThirdPartyEmotes(channelName) {
   try {
     const userRes = await fetch(`https://ivr.fi{encodeURIComponent(channelName)}`);
     const userData = await userRes.json();
-    const twitchId = Array.isArray(userData) ? userData[0]?.id : userData?.id;
+    const userObj = Array.isArray(userData) ? userData.at(0) : userData;
+    const twitchId = userObj?.id;
     if (!twitchId) return;
 
     await Promise.allSettled([
@@ -344,13 +333,17 @@ function parseAndRenderMessage(raw) {
   const tagPart = raw.startsWith('@') ? raw.slice(1, raw.indexOf(' ')) : '';
   const tags = {};
   tagPart.split(';').forEach(pair => {
-    const [k, v] = pair.split('=');
-    tags[k] = v || '';
+    const eqIdx = pair.indexOf('=');
+    if (eqIdx > -1) {
+      tags[pair.slice(0, eqIdx)] = pair.slice(eqIdx + 1);
+    }
   });
 
-  const msgMatch = raw.match(/PRIVMSG #\S+ :(.*)$/);
-  if (!msgMatch) return;
-  let text = msgMatch[1];
+  const privIdx = raw.indexOf('PRIVMSG ');
+  if (privIdx === -1) return;
+  const colonIdx = raw.indexOf(' :', privIdx);
+  if (colonIdx === -1) return;
+  let text = raw.slice(colonIdx + 2);
 
   let isAction = false;
   if (text.startsWith('\u0001ACTION ')) {
@@ -454,12 +447,15 @@ function buildMessageFragment(text, twitchEmoteTag, offset = 0) {
 
   if (twitchEmoteTag) {
     twitchEmoteTag.split('/').forEach(group => {
-      const [id, positions] = group.split(':');
-      if (!positions) return;
+      const colonPos = group.indexOf(':');
+      if (colonPos === -1) return;
+      const id = group.slice(0, colonPos);
+      const positions = group.slice(colonPos + 1);
       positions.split(',').forEach(range => {
-        const [rawStart, rawEnd] = range.split('-').map(Number);
-        const start = rawStart - offset;
-        const end = rawEnd - offset;
+        const dashPos = range.indexOf('-');
+        if (dashPos === -1) return;
+        const start = Number(range.slice(0, dashPos)) - offset;
+        const end = Number(range.slice(dashPos + 1)) - offset;
         if (start >= 0) nativeRanges.push({ start, end, id });
       });
     });
@@ -477,6 +473,7 @@ function buildMessageFragment(text, twitchEmoteTag, offset = 0) {
     img.title = code;
     img.className = 'emote';
     img.onerror = () => {
+      img.onerror = null;
       if (src.includes('/default/dark/')) {
         img.src = src.replace('/default/dark/', '/static/dark/');
       }
