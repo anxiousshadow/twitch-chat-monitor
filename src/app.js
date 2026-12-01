@@ -27,7 +27,8 @@ const defaultSettings = {
   keywords: '',
   timestamps: true,
   alternating: true,
-  compact: false
+  compact: false,
+  hoverPause: false
 };
 
 let settings = { ...defaultSettings, ...JSON.parse(localStorage.getItem('chatMonitorSettings') || '{}') };
@@ -67,6 +68,7 @@ function initSettingsUI() {
   document.getElementById('opt-timestamps').checked = settings.timestamps;
   document.getElementById('opt-alternating').checked = settings.alternating;
   document.getElementById('opt-compact').checked = settings.compact;
+  document.getElementById('opt-hover-pause').checked = settings.hoverPause;
 
   settingsToggleBtn.onclick = () => {
     settingsPanel.classList.toggle('hidden');
@@ -115,13 +117,30 @@ function initSettingsUI() {
     settings.compact = e.target.checked;
     saveAndApplySettings();
   };
+  document.getElementById('opt-hover-pause').onchange = (e) => {
+    settings.hoverPause = e.target.checked;
+    if (!settings.hoverPause) setPaused(false);
+    saveAndApplySettings();
+  };
 
   saveAndApplySettings();
 }
 
-chatContainer.addEventListener('mouseenter', () => setPaused(true));
-chatContainer.addEventListener('mouseleave', () => setPaused(false));
-pauseBanner.onclick = () => setPaused(false);
+chatContainer.addEventListener('mouseenter', () => {
+  if (settings.hoverPause) setPaused(true);
+});
+chatContainer.addEventListener('mouseleave', () => {
+  if (settings.hoverPause) setPaused(false);
+});
+chatContainer.addEventListener('scroll', () => {
+  const isAtBottom = chatContainer.scrollHeight - chatContainer.scrollTop - chatContainer.clientHeight < 40;
+  if (!isAtBottom) setPaused(true);
+  else if (!settings.hoverPause) setPaused(false);
+});
+pauseBanner.onclick = () => {
+  chatContainer.scrollTop = chatContainer.scrollHeight;
+  setPaused(false);
+};
 
 function setPaused(paused) {
   isPaused = paused;
