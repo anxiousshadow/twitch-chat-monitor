@@ -5,6 +5,7 @@ const statusDot = document.getElementById('status-dot');
 const msgRateEl = document.getElementById('msg-rate');
 const toggleCmdsBtn = document.getElementById('toggle-cmds');
 const settingsToggleBtn = document.getElementById('settings-toggle');
+const fullscreenToggleBtn = document.getElementById('fullscreen-toggle');
 const settingsPanel = document.getElementById('settings-panel');
 const pauseBanner = document.getElementById('pause-banner');
 
@@ -32,6 +33,34 @@ const defaultSettings = {
 };
 
 let settings = { ...defaultSettings, ...JSON.parse(localStorage.getItem('chatMonitorSettings') || '{}') };
+
+// Native Tauri Fullscreen Toggle (Button + F11)
+async function toggleFullscreen() {
+  try {
+    if (window.__TAURI__?.window) {
+      const appWindow = window.__TAURI__.window.getCurrentWindow();
+      const full = await appWindow.isFullscreen();
+      await appWindow.setFullscreen(!full);
+      fullscreenToggleBtn.classList.toggle('active', !full);
+    } else if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+      fullscreenToggleBtn.classList.add('active');
+    } else {
+      await document.exitFullscreen();
+      fullscreenToggleBtn.classList.remove('active');
+    }
+  } catch (err) {
+    console.error('Fullscreen toggle failed:', err);
+  }
+}
+
+fullscreenToggleBtn.onclick = toggleFullscreen;
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'F11') {
+    e.preventDefault();
+    toggleFullscreen();
+  }
+});
 
 function saveAndApplySettings() {
   localStorage.setItem('chatMonitorSettings', JSON.stringify(settings));
@@ -233,7 +262,7 @@ async function loadThirdPartyEmotes(channelName) {
   try {
     const userRes = await fetch(`https://ivr.fi{encodeURIComponent(channelName)}`);
     const userData = await userRes.json();
-    const twitchId = Array.isArray(userData) ? userData[0]?.id : userData?.id;
+    const twitchId = Array.isArray(userData) ? userData?.id : userData?.id;
     if (!twitchId) return;
 
     await Promise.allSettled([
@@ -270,7 +299,7 @@ function parseAndRenderMessage(raw) {
 
   const msgMatch = raw.match(/PRIVMSG #\S+ :(.*)$/);
   if (!msgMatch) return;
-  const text = msgMatch[1];
+  const text = msgMatch;
 
   if (settings.hideCommands && text.trim().startsWith('!')) return;
 
